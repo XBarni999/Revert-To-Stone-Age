@@ -17,14 +17,6 @@ namespace RevertToStoneAge
         // 0. General & Presets
         public static ConfigEntry<ModPreset> ActivePreset;
 
-        // 1. Radar clutter
-        public static ConfigEntry<bool> RadarClutterEnabled;
-        public static ConfigEntry<float> LowAltitudeThreshold;
-        public static ConfigEntry<float> LowAltitudeSignalPenalty;
-        public static ConfigEntry<float> LookDownAngleThreshold;
-        public static ConfigEntry<float> LookDownSignalPenalty;
-        public static ConfigEntry<float> ExtraClutterMultiplier;
-
         // 2. Turret acquisition
         public static ConfigEntry<bool> TurretDelayEnabled;
         public static ConfigEntry<float> GunTargetSwitchDelay;
@@ -50,18 +42,12 @@ namespace RevertToStoneAge
         public static ConfigEntry<bool> VerboseDebugLog;
 
         // Cached macro values
-        public static float CachedLowAltPenalty = 0.5f;
-        public static float CachedLookDownPenalty = 0.55f;
-        public static float CachedClutterMult = 2.0f;
         public static float CachedLockTimeMult = 1.4f;
         public static float CachedLaserMaxFire = 1.8f;
         public static float CachedLaserCooldown = 3.0f;
 
         public static ConfigEntry<float> AngularTrackingLimit;
-        public static ConfigEntry<bool> RadarHorizonEnabled;
         public static ConfigEntry<float> LaserMinimumOutput;
-        public static ConfigEntry<bool> RadarUpperBlindZoneEnabled;
-        public static ConfigEntry<float> RadarMaximumElevation;
         public static ConfigEntry<float> FailureOnsetMin;
         public static ConfigEntry<float> FailureOnsetMax;
         public static ConfigEntry<float> IgnitionDelayDuration;
@@ -77,14 +63,8 @@ namespace RevertToStoneAge
         public static ConfigEntry<float> FastThreatSpeed;
         public static ConfigEntry<float> GunLeadErrorDegrees;
         public static ConfigEntry<float> AreaReactionSeconds;
-        public static ConfigEntry<float> AreaRadarMaximumElevation;
         public static ConfigEntry<float> AreaPlanningMultiplier;
         public static ConfigEntry<float> AreaSalvoMultiplier;
-        public static ConfigEntry<float> AreaMinimumFlightSeconds;
-        public static ConfigEntry<float> PointMinimumFlightSeconds;
-        public static ConfigEntry<float> AreaApproachHalfAngle;
-        public static ConfigEntry<float> ProtectedRadius;
-        public static ConfigEntry<float> HeavyMinimumTargetAltitude;
         public static ConfigEntry<int> TerminalLaunchLimit;
         public static ConfigEntry<float> TerminalBudgetAltitude;
         private bool applyingPreset;
@@ -101,20 +81,6 @@ namespace RevertToStoneAge
                 "ArcadeEasy - forgiving gameplay with higher delays, rapid laser overheating, and weaker defensive endurance;\n" +
                 "ModernDefense - well-maintained equipment; WornEquipment - degraded readiness;\n" +
                 "Custom - uses custom numbers from sections below.");
-
-            // 1. Radar Clutter
-            RadarClutterEnabled = Config.Bind("1. Radar Ground Clutter", "Enabled", true,
-                "Scale native clutter for low sea-relative height and downward viewing; native terrain masking is preserved.");
-            LowAltitudeThreshold = Config.Bind("1. Radar Ground Clutter", "LowAltitudeThresholdMeters", 70f,
-                new ConfigDescription("Target altitude (meters) below which low-altitude signal degradation begins.", new AcceptableValueRange<float>(1f, 1000f)));
-            LowAltitudeSignalPenalty = Config.Bind("1. Radar Ground Clutter", "LowAltitudeSignalPenalty", 0.8f,
-                new ConfigDescription("Native clutter attenuation proxy for low-altitude targets (lower = harder to detect near ground).", new AcceptableValueRange<float>(0.1f, 1f)));
-            LookDownAngleThreshold = Config.Bind("1. Radar Ground Clutter", "LookDownAngleThresholdDeg", 3.0f,
-                new ConfigDescription("Downward radar pitch angle (degrees) against ground backdrop triggering clutter penalty.", new AcceptableValueRange<float>(0f, 89f)));
-            LookDownSignalPenalty = Config.Bind("1. Radar Ground Clutter", "LookDownSignalPenalty", 0.85f,
-                new ConfigDescription("Native clutter return multiplier when radar looks down towards terrain.", new AcceptableValueRange<float>(0.1f, 1f)));
-            ExtraClutterMultiplier = Config.Bind("1. Radar Ground Clutter", "ExtraClutterMultiplier", 1.25f,
-                new ConfigDescription("Multiplier for the game's internal clutterFactor.", new AcceptableValueRange<float>(1f, 8f)));
 
             // 2. Turret Slew & Reaction Delay
             TurretDelayEnabled = Config.Bind("2. Turret Reaction Delay", "Enabled", true,
@@ -155,10 +121,7 @@ namespace RevertToStoneAge
                 "Output detailed debug logs for every single malfunction and penalty event.");
 
             AngularTrackingLimit = Config.Bind("7. Physical Limits", "AngularTrackingLimitDegPerSecond", 30f, new ConfigDescription("Soft tracking limit based on transverse relative velocity / range; no Mach immunity.", new AcceptableValueRange<float>(1f, 180f)));
-            RadarHorizonEnabled = Config.Bind("7. Physical Limits", "RadarHorizonEnabled", true, "Apply approximate Earth-curvature radar horizon using sea-relative heights. Native terrain checks remain in effect.");
             LaserMinimumOutput = Config.Bind("7. Physical Limits", "LaserMinimumOutput", 0.65f, new ConfigDescription("Thermal output at the end of a firing burst; scales native damage, not electrical consumption.", new AcceptableValueRange<float>(0.1f, 1f)));
-            RadarUpperBlindZoneEnabled = Config.Bind("8. Radar Upper Coverage", "Enabled", true, "Limit surface radar elevation. Aircraft and missile radars keep native antenna coverage. Does not erase shared tracks.");
-            RadarMaximumElevation = Config.Bind("8. Radar Upper Coverage", "MaximumElevationDegrees", 70f, new ConfigDescription("Maximum elevation above the horizontal at the actual antenna. 70 means a 20-degree blind cone around zenith; 90 disables it.", new AcceptableValueRange<float>(20f, 90f)));
             FailureOnsetMin = Config.Bind("5. Munition Malfunctions", "DelayedFailureEarliestSeconds", 0.8f, new ConfigDescription("Earliest onset for in-flight failures.", new AcceptableValueRange<float>(0.1f, 30f)));
             FailureOnsetMax = Config.Bind("5. Munition Malfunctions", "DelayedFailureLatestSeconds", 3f, new ConfigDescription("Latest onset; automatically sorted against earliest.", new AcceptableValueRange<float>(0.1f, 30f)));
             IgnitionDelayDuration = Config.Bind("5. Munition Malfunctions", "FaultyIgnitionDelaySeconds", 0.6f, new ConfigDescription("Additional ignition delay for a faulty motor, after ejection. Native motor logic resumes afterward.", new AcceptableValueRange<float>(0.1f, 5f)));
@@ -173,15 +136,9 @@ namespace RevertToStoneAge
             AreaMinimumSpeed = RoleSetting("AreaMinimumInterceptorSpeed", 1100f, 100f, 10000f);
             FastThreatSpeed = RoleSetting("FastMissileThreatSpeed", 700f, 300f, 5000f);
             GunLeadErrorDegrees = RoleSetting("GunHighSpeedLeadErrorDegrees", 2f, 0f, 10f);
-            AreaRadarMaximumElevation = RoleSetting("AreaRadarMaximumElevationDegrees", 85f, 20f, 90f);
             AreaReactionSeconds = RoleSetting("AreaReactionSeconds", 0.5f, 0f, 10f);
             AreaPlanningMultiplier = RoleSetting("AreaPlanningMultiplier", 1.25f, 1f, 8f);
             AreaSalvoMultiplier = RoleSetting("AreaSalvoIntervalMultiplier", 1.25f, 1f, 8f);
-            AreaMinimumFlightSeconds = RoleSetting("AreaMinimumFlightSeconds", 1.5f, 0.1f, 15f);
-            PointMinimumFlightSeconds = RoleSetting("PointMinimumFlightSeconds", 1f, 0.1f, 15f);
-            AreaApproachHalfAngle = RoleSetting("AreaApproachHalfAngleDegrees", 55f, 5f, 90f);
-            ProtectedRadius = RoleSetting("ProtectedSiteRadiusMeters", 4000f, 100f, 50000f);
-            HeavyMinimumTargetAltitude = RoleSetting("HeavyMinimumDescendingThreatAltitude", 2000f, 0f, 10000f);
             TerminalBudgetAltitude = RoleSetting("TerminalBudgetAltitudeMeters", 12000f, 1000f, 30000f);
             TerminalLaunchLimit = Config.Bind("10. Defense Roles", "MaximumTerminalLaunchesPerTarget", 2, new ConfigDescription("Per battery and target during a fast descending terminal pass. Zero disables the budget. Does not remove missiles already airborne.", new AcceptableValueRange<int>(0, 10)));
             Config.SettingChanged += OnSettingChanged;
@@ -191,7 +148,7 @@ namespace RevertToStoneAge
             var harmony = new Harmony(PluginInfo.PLUGIN_GUID);
             harmony.PatchAll();
 
-            Log.LogInfo($"{PluginInfo.PLUGIN_NAME} v{PluginInfo.PLUGIN_VERSION} initialized with physical acquisition limits and thermal budget.");
+            Log.LogInfo($"{PluginInfo.PLUGIN_NAME} v{PluginInfo.PLUGIN_VERSION} initialized with operator reaction, equipment limits and munition malfunctions.");
         }
 
         private ConfigEntry<float> RoleSetting(string key, float value, float min, float max)
@@ -233,9 +190,6 @@ namespace RevertToStoneAge
 
         public static void UpdateCachedPresetValues()
         {
-            CachedLowAltPenalty = LowAltitudeSignalPenalty.Value;
-            CachedLookDownPenalty = LookDownSignalPenalty.Value;
-            CachedClutterMult = ExtraClutterMultiplier.Value;
             CachedLockTimeMult = TurretLockTimeMultiplier.Value;
             CachedLaserMaxFire = LaserMaxFiringTime.Value;
             CachedLaserCooldown = LaserCooldownTime.Value;
@@ -249,7 +203,7 @@ namespace RevertToStoneAge
     {
         public const string PLUGIN_GUID = "com.xbarni.reverttostoneage";
         public const string PLUGIN_NAME = "Revert To Stone Age";
-        public const string PLUGIN_VERSION = "1.9.0";
+        public const string PLUGIN_VERSION = "1.10.0";
     }
 
     // Typed cached field delegates avoid FieldInfo.GetValue/SetValue boxing on simulation ticks.
@@ -263,7 +217,6 @@ namespace RevertToStoneAge
         internal static readonly AccessTools.FieldRef<Missile, float> Thrust = AccessTools.FieldRefAccess<Missile, float>("engineCurrentThrust");
         internal static readonly AccessTools.FieldRef<Missile, bool> Ignition = AccessTools.FieldRefAccess<Missile, bool>("ignition");
         internal static readonly AccessTools.FieldRef<Missile, Vector3> Inputs = AccessTools.FieldRefAccess<Missile, Vector3>("inputs");
-        internal static readonly AccessTools.FieldRef<TargetDetector, Unit> RadarOwner = AccessTools.FieldRefAccess<TargetDetector, Unit>("attachedUnit");
         internal static readonly AccessTools.FieldRef<AimSolver, WeaponInfo> AimInfo = AccessTools.FieldRefAccess<AimSolver, WeaponInfo>("weaponInfo");
         internal static readonly AccessTools.FieldRef<AimSolver, Unit> AimTarget = AccessTools.FieldRefAccess<AimSolver, Unit>("currentTarget");
         internal static readonly AccessTools.FieldRef<AimSolver, Transform> AimMuzzle = AccessTools.FieldRefAccess<AimSolver, Transform>("firingTransform");
@@ -274,38 +227,6 @@ namespace RevertToStoneAge
         internal static readonly AccessTools.FieldRef<FireControl, float> Planning = AccessTools.FieldRefAccess<FireControl, float>("planningTimePerFire");
         internal static readonly AccessTools.FieldRef<FireControl, float> Salvo = AccessTools.FieldRefAccess<FireControl, float>("salvoInterval");
         public static void Initialize() { if (Owner == null) throw new InvalidOperationException("Missing game fields"); }
-    }
-
-    // Keep the native radar evaluation, warnings and jamming intact; only adjust clutter input.
-    [HarmonyPatch(typeof(Radar), "CanSeeRadarReturn")]
-    public static class RadarClutterPatch
-    {
-        private static bool Prefix(Radar __instance, IRadarReturn radarReturn, float dist, ref float clutterFactor, ref bool __result)
-        {
-            if (!(radarReturn is Component target) || target == null) return true;
-            if (RadarUpperCoveragePatch.IsBlind(__instance, target.transform.position)) { __result = false; return false; }
-            if (!RevertToStoneAgePlugin.RadarClutterEnabled.Value) return true;
-            Vector3 scannerPos = __instance.GetScanPoint().position;
-            Vector3 offset = target.transform.position - scannerPos;
-            float height = Mathf.Max(0f, target.transform.position.y - Datum.LocalSeaY);
-            float radarHeight = Mathf.Max(0f, scannerPos.y - Datum.LocalSeaY);
-            if (RevertToStoneAgePlugin.RadarHorizonEnabled.Value && dist > 4120f * (Mathf.Sqrt(height) + Mathf.Sqrt(radarHeight)))
-            {
-                __result = false;
-                return false;
-            }
-            float altitude = Mathf.Clamp01(height / Mathf.Max(1f, RevertToStoneAgePlugin.LowAltitudeThreshold.Value));
-            float low = Mathf.Lerp(RevertToStoneAgePlugin.CachedLowAltPenalty, 1f, altitude);
-            float down = Mathf.Clamp01((-offset.y / Mathf.Max(1f, offset.magnitude) - Mathf.Sin(Mathf.Clamp(RevertToStoneAgePlugin.LookDownAngleThreshold.Value, 0f, 89f) * Mathf.Deg2Rad)) / 0.25f);
-            float look = Mathf.Lerp(1f, RevertToStoneAgePlugin.CachedLookDownPenalty, down);
-            float clutter = RevertToStoneAgePlugin.CachedClutterMult;
-            if (RevertToStoneAgePlugin.DefenseRolesEnabled.Value && __instance.RadarParameters.maxRange >= RevertToStoneAgePlugin.AreaMinimumRange.Value)
-            {
-                low = Mathf.Lerp(1f, low, 0.25f); look = Mathf.Lerp(1f, look, 0.25f); clutter = Mathf.Lerp(1f, clutter, 0.25f);
-            }
-            clutterFactor *= clutter / Mathf.Max(0.1f, low * look);
-            return true;
-        }
     }
 
     // Apply acquisition limits after native aiming, before FixedUpdate decides whether to fire.
@@ -411,26 +332,6 @@ namespace RevertToStoneAge
         }
     }
 
-    // Reject before scheduling a terrain raycast and again at signal evaluation for other callers.
-    [HarmonyPatch(typeof(NuclearOption.Jobs.DetectorManager), "RequestRadarCheck")]
-    public static class RadarUpperCoveragePatch
-    {
-        internal static bool IsBlind(Radar radar, Vector3 targetPosition)
-        {
-            if (!RevertToStoneAgePlugin.RadarUpperBlindZoneEnabled.Value) return false;
-            Unit owner = FastReflection.RadarOwner(radar);
-            if (owner is Aircraft || owner is Missile) return false;
-            Vector3 offset = targetPosition - radar.GetScanPoint().position;
-            float elevation = RevertToStoneAgePlugin.DefenseRolesEnabled.Value && radar.RadarParameters.maxRange >= RevertToStoneAgePlugin.AreaMinimumRange.Value
-                ? RevertToStoneAgePlugin.AreaRadarMaximumElevation.Value : RevertToStoneAgePlugin.RadarMaximumElevation.Value;
-            return BalanceRules.IsAboveCoverage(offset.x, offset.y, offset.z, elevation);
-        }
-        private static bool Prefix(TargetDetector detector, Unit target)
-        {
-            return !(detector is Radar radar) || target == null || !IsBlind(radar, target.transform.position);
-        }
-    }
-
     [HarmonyPatch(typeof(FireControl), "PlanSalvo")]
     public static class FireControlPlanningPatch
     {
@@ -459,7 +360,7 @@ namespace RevertToStoneAge
         }
         private static void Apply(FireControl control, State state)
         {
-            bool enabled = RevertToStoneAgePlugin.TurretDelayEnabled.Value && control.TryGetRadar(out var radar);
+            bool enabled = RevertToStoneAgePlugin.TurretDelayEnabled.Value && control.TryGetRadar(out _);
             bool area = RevertToStoneAgePlugin.DefenseRolesEnabled.Value && FastReflection.ControlStations(control).Exists(station => DefenseIntegration.Role(station.WeaponInfo) == DefenseRole.AreaDefense);
             float planning = area ? RevertToStoneAgePlugin.AreaPlanningMultiplier.Value : RevertToStoneAgePlugin.RadarFireControlPlanningMultiplier.Value;
             float salvo = area ? RevertToStoneAgePlugin.AreaSalvoMultiplier.Value : RevertToStoneAgePlugin.RadarSalvoIntervalMultiplier.Value;

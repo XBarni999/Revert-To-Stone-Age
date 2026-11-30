@@ -1,54 +1,21 @@
 ﻿# Revert To Stone Age
 
-A BepInEx mod for **Nuclear Option** that changes air-defense acquisition, surface radar coverage, laser endurance, and missile reliability. The default `Realistic` preset uses moderate penalties; every faction is affected, including AI-controlled aircraft, ground SAMs, and ships.
+A BepInEx mod for **Nuclear Option** that models air-defense operator reaction, gun lead uncertainty, laser endurance, and missile reliability. The default `Realistic` preset uses moderate penalties; every faction is affected, including AI-controlled aircraft, ground SAMs, and ships.
 
-**Current version:** 1.9.0. Built against Nuclear Option **0.34.1**. Download the DLL or complete installation ZIP from [Releases](https://github.com/XBarni999/Revert-To-Stone-Age/releases/latest).
+**Build version:** 1.10.0. Built against Nuclear Option **0.34.1**. Published downloads are listed in [Releases](https://github.com/XBarni999/Revert-To-Stone-Age/releases/latest).
 
 ## What the mod changes
 
-### Surface radar upper blind zone
-
-Ground and ship radars have a configurable maximum elevation of **70 degrees above the horizontal** by default. Targets above that angle are outside local radar coverage, leaving a cone with a **20-degree half-angle around the zenith**.
-
-- The angle is calculated from the actual antenna scan point, rather than the vehicle center.
-- Coverage rejection happens before scheduling a terrain raycast and again during the final radar-return evaluation.
-- The limit applies to all target types, including ballistic missiles approaching steeply from above.
-- Aircraft and missile radars retain their native antenna coverage.
-- Set `MaximumElevationDegrees = 90` or disable section 8 to remove this added limit.
-- Other radars may still see the same target from another position. Existing shared tracks, visual detection and datalink are preserved. Entering the cone does not instantly erase a previously known target.
-
-The 70-degree limit is a configurable gameplay assumption, not a measured specification for every military radar. An overhead blind region can complicate local tracking, but it is not a universal explanation for the difficulty of ballistic-missile interception.
-
-### Radar clutter
-
-The mod scales the game's existing `clutterFactor` instead of replacing radar-return evaluation. Signal strength, jamming and radar warning events remain native.
-
-In the default preset:
-
-- Extra clutter multiplier: **1.8**.
-- Low-height attenuation proxy: **0.6** at sea level, fading to **1.0** at **120 m**.
-- Downward-view attenuation proxy: up to **0.7**, applied gradually beyond the configured **3-degree** downward threshold.
-
-These values scale clutter input; they are not direct percentage reductions in radar range or guaranteed detection probabilities. Height uses `Datum.LocalSeaY` to account for the floating origin. It is height above sea level, not local terrain clearance; native terrain checks remain responsible for terrain masking.
-
-An optional additional radar-horizon check uses `4120 * (sqrt(radar height) + sqrt(target height))` meters. The game already performs its own Earth-curvature check during normal radar requests, which remains active. This additional filter does not extend the native horizon or simulate atmospheric ducting.
-
-### Role-based air defense (1.9.0)
+### Role-based air defense
 
 Section 10 enables different gun, point-defense and area-defense behavior. Classification uses native weapon flags, nominal range and interceptor speed, so native-component modded weapons are included without a name whitelist. The defaults classify missile weapons as area defense only if range is at least 25 km AND interceptor speed is at least 1100 m/s; other missile weapons are point defense. These thresholds are a gameplay heuristic, not proof of real-world anti-ballistic capability. They can be adjusted.
 
 - **Guns:** native traverse/elevation rates, 0.3-second Realistic reaction, 1.1x native lock time and at most 0.25-second baseline settling. Added lead uncertainty starts above 330 m/s and increases with speed, bullet flight time and transverse motion, using actual muzzle velocity. No extra lead error applies to slower targets. Native gravity, projectile flight and impact logic remain intact. A faster head-on target is not automatically immune.
-- **Point defense:** retains the longer reaction/settling cycle and native missile flight limits. Fast missile engagements are checked against remaining approach time and effective interceptor speed; a late launch can be rejected without spending ammo.
-- **Area defense:** 0.5-second Realistic reaction, 1.1x native lock time, native drives, at most 0.25-second baseline settling, 1.25x radar salvo planning/intervals and a 0.5-second timing floor. Incoming fast missiles require a feasible meeting time, a trajectory approaching within 55 degrees of the radial line, and a predicted closest passage within 4 km of the launcher. This is a moving interception envelope around the launcher, not a fixed compass-facing radar sector. It is not a model of a separately designated protected building.
-- **Area radars:** native range at least 25 km selects an 85-degree elevation limit and reduces added clutter penalties to one quarter of the ordinary amount. Other surface radars retain 70 degrees. Aircraft and missile radar upper coverage remain native.
-- **Terminal window:** area defense rejects new launches against fast descending missile threats below 2 km of native radar altitude. The floor is configurable; set it to zero to disable it. Missiles already airborne keep fighting.
-- **Terminal launch budget:** each launching vehicle/ship can expend up to two rounds per fast descending target below 12 km radar altitude across its stations. Zero disables the cap. Actual ammo consumption increments the counter; failed/unready calls do not. The counter expires after 45 seconds without an actual shot. It is not shared among separate vehicles in a battery.
+- **Point defense:** longer reaction and settling times.
+- **Area defense:** 0.5-second Realistic reaction, 1.1x native lock time, native drives, at most 0.25-second baseline settling, 1.25x salvo planning and intervals, and a 0.5-second minimum between launches.
+- **Terminal launch budget:** each launching vehicle or ship can expend up to two rounds per fast descending missile target below 12 km native radar altitude across its stations. The default threat speed threshold is 700 m/s. Zero disables the cap. The counter counts rounds spent and expires after 45 seconds without a shot.
 
-The envelope uses current relative position/velocity, advances the target over reaction time and solves a constant-speed meeting point using 70% of nominal interceptor speed. It also applies a minimum flight-time floor (1.5 s area, 1 s point). This approximates acceleration/turning time; it does not replace native missile aerodynamics. It applies only to missile threats moving at least 700 m/s and to ground/ship launchers, and rechecks at launch to catch threats that moved since salvo planning.
-
-There is no guaranteed intercept, forced random destruction, guaranteed leak for a two-target salvo or artificial seeker lock loss. Native flight limits, maneuvering, malfunctions, detection and finite launch timing determine the result. Queued attacks may be rejected if their launch window closes.
-
-The high-altitude role should remain useful against favorable incoming trajectories. Live mission validation is still needed to tune the heuristic for specific game weapons.
+Radar detection and missile guidance are handled by the game or by an optional mod such as [CNO-EVIL v1.1.6](https://github.com/croezus/CNO-EVIL/releases/tag/v1.1.6). Revert To Stone Age models operator timing, gun lead uncertainty and the terminal launch budget.
 
 ### Turret acquisition and settling
 
@@ -58,11 +25,11 @@ Reaction and settling delays run in parallel; native lock-time accumulation foll
 
 With section 10 enabled, turret traverse and elevation rates remain native. The legacy slew multiplier is only used when section 10 is disabled. Native aiming and firing checks remain in control; manual turret control retains native slew rates. The original rate fields are restored after each aim call, including exceptions, so repeated calls do not compound the reduction. The mod does not grant high-speed missiles a price-based or Mach-based interception exemption.
 
-### Radar FireControl launch timing
+### Operator timing for queued salvos
 
-Some radar SAMs launch queued salvos through `FireControl` without passing through `Turret.AimTurret`. The mod also covers `PlanSalvo` and `LaunchSalvo`, keeping their native queues, ammo accounting and target selection intact.
+Some SAMs launch queued salvos through `FireControl` without passing through `Turret.AimTurret`. The mod also covers `PlanSalvo` and `LaunchSalvo`, keeping their native queues, ammo accounting and target selection intact.
 
-Point-defense Realistic uses **2.5x planning time**, with a **1.2-second minimum per queued shot**, and **2x salvo intervals**, with a **0.8-second minimum between launches**. Floors cover zero native timings. These controls share the section 2 Enabled toggle. Changes refresh registered controllers immediately; a wait already scheduled by the game's async state machine finishes at its original duration.
+Point-defense Realistic uses **2.5x planning time**, with a **1.2-second minimum per queued shot**, and **2x salvo intervals**, with a **0.8-second minimum between launches**. Floors cover zero native timings. Section 9 stores these timing controls under its existing `Radar Fire Control` config name. They share the section 2 Enabled toggle. Changes refresh registered controllers immediately; a wait already scheduled by the game's async state machine finishes at its original duration.
 
 ### Laser thermal budget
 
@@ -106,15 +73,6 @@ This table lists legacy/point-defense lock and settling values; gun/area roles o
 
 `ArcadeEasy` makes attacking air defenses easier; it affects every side equally. `WornEquipment` represents degraded readiness through settings, not a simulated maintenance history.
 
-Preset clutter values also vary:
-
-| Preset | Low-height proxy | Look-down proxy | Extra clutter multiplier |
-|---|---:|---:|---:|
-| ModernDefense | 0.74 | 0.805 | 1.52 |
-| Realistic | 0.6 | 0.7 | 1.8 |
-| WornEquipment | 0.44 | 0.58 | 2.12 |
-| ArcadeEasy | 0.28 | 0.46 | 2.44 |
-
 Feature toggles and the shared settings below apply to every preset. Selecting a named preset writes all numeric preset values directly to BepInEx settings and saves them together. Displayed values and runtime values now match. Editing any numeric entry selects Custom and preserves the edit; selecting Custom keeps the currently displayed numbers. Feature toggles remain independent. Named presets are also applied on startup, so an older named configuration receives the new values.
 
 ## Installation
@@ -136,10 +94,7 @@ Important shared controls:
 | Section | Key | Default |
 |---|---|---:|
 | `7. Physical Limits` | `AngularTrackingLimitDegPerSecond` | 18 |
-| `7. Physical Limits` | `RadarHorizonEnabled` | true |
 | `7. Physical Limits` | `LaserMinimumOutput` | 0.55 |
-| `8. Radar Upper Coverage` | `Enabled` | true |
-| `8. Radar Upper Coverage` | `MaximumElevationDegrees` | 70 |
 | `5. Munition Malfunctions` | `DelayedFailureEarliestSeconds` | 0.8 |
 | `5. Munition Malfunctions` | `DelayedFailureLatestSeconds` | 3 |
 | `5. Munition Malfunctions` | `FaultyIgnitionDelaySeconds` | 0.6 |
@@ -150,23 +105,15 @@ For `Custom`, failure chance can be set by cost category: below 1,000,000; from 
 
 Changes made through BepInEx `ConfigEntry` objects update immediately. Editing the file externally requires a configuration reload through your BepInEx tools or a game restart.
 
-Older development configurations may retain their custom numbers. Obsolete Mach, deadzone, optical-smudge, random-jitter and profiling settings no longer control behavior. The legacy `4. CIWS Tracking Jitter` section name is retained; its toggle now controls acquisition settling.
+Existing configs keep their supported settings and preset selection. Removed radar coverage, clutter, horizon and missile interception settings can be deleted from old config files. The legacy `4. CIWS Tracking Jitter` section name is retained; its toggle now controls acquisition settling.
 
 ## Validation and limitations
 
-Checked for this release:
+The Release build and structural checks use Nuclear Option 0.34.1 assemblies. Live mission behavior with a separate radar and guidance mod and multiplayer synchronization still need in-game verification.
 
-- Release build against installed Nuclear Option 0.34.1: zero errors and warnings.
-- Thirteen Harmony target methods exist; typed private-field delegates initialize against the installed assemblies.
-- 137 model assertions pass for radar geometry, failure selection, motor boundaries, persistent settling, timing floors and preset ordering.
-- 174 integration assertions pass against actual BepInEx ConfigFile events for all numeric preset values, Custom transitions, runtime cache synchronization and saved values.
-- The native AI launch path reaches the malfunction hook: `Turret.FixedUpdate -> WeaponStation.Fire -> MissileLauncher.Fire -> Spawner.SpawnMissile -> Missile.StartMissile`. `StartMissile` sets authority from server state, not player ownership.
+In the CNO-EVIL v1.1.6 source, the radar detection and AI target-assessment hooks match the hooks removed from this release. Both mods still run a `Missile.StartMissile` postfix. CNO-EVIL initializes launch dispersion and tracks the launch for its AI, while Revert To Stone Age rolls for motor or actuator failure. The source review covers the patch targets and their roles. A combined mission test is still pending.
 
-Not yet verified: installation of the patches inside a running Unity game, live AI/SAM malfunction behavior, mission balance, frame-time impact and multiplayer synchronization. A standalone .NET patch-installation attempt hit Unity's external-call restriction; that process cannot substitute for an in-game test. No FPS improvement or real-world equipment accuracy is claimed.
-
-For multiplayer testing, use matching mod versions and configurations on participants. This is a test recommendation, not a multiplayer compatibility guarantee.
-
-Suggested mission checks: compare otherwise identical raids across presets; test a target at 69 and 71 degrees with isolated radar coverage; add a second radar to check shared tracking; test short laser bursts and full cooldown. To make malfunctions easy to observe, temporarily choose `Custom`, set all three failure chances to 100%, enable verbose logging, then reselect Realistic (or another desired preset) after testing.
+To observe malfunction effects in a test mission, select Custom, set all three failure chances to 100%, enable verbose logging, and restore your normal preset or settings afterward.
 
 ## Compatibility with modded weapons and air defenses
 
@@ -177,7 +124,6 @@ Suggested mission checks: compare otherwise identical raids across presets; test
 | Missiles using native `Missile` | Launch malfunction roll, motor defects and actuator defects | Authoritative `StartMissile`, `MotorThrust` and `Steering` paths execute. |
 | Automatic turrets using native `Turret` | Acquisition delay, lock-time scaling, slower slew and continuous settling | Native `AimTurret(WeaponStation)` executes; manual control retains native slew. |
 | Radar-controlled launchers using native `FireControl` | Salvo planning and launch-interval penalties | Native `PlanSalvo` / `LaunchSalvo` execute and the controller has an attached radar. |
-| Surface radars using native `Radar` | Clutter scaling and upper blind cone | Native radar-return evaluation runs; aircraft and missile radars retain their own upper coverage. |
 | Lasers using native `Laser` | Thermal budget, cooldown and damage derating | Native fire and simulation methods execute. |
 | Independently implemented projectiles, sensors or launch controllers | Not automatically guaranteed | Components that replace these native methods need a specific integration review. |
 
@@ -199,10 +145,5 @@ The DLL is written to `bin/Release/RevertToStoneAge.dll`. Building does not inst
 
 This project is an unofficial community modification and is not affiliated with, sponsored by, or endorsed by Shockfront Studios Pty Ltd. Original Nuclear Option assets, vehicle designs, audio, and code are Copyright (c) 2026 Shockfront Studios Pty Ltd. All rights reserved. Nuclear Option and Shockfront Studios are trademarks or registered trademarks of Shockfront Studios Pty Ltd. Original mod content and all other trademarks belong to their respective owners.
 
-## References
 
-The [NWS explanation of a radar cone of silence](https://www.weather.gov/mlb/Doppler_Dual_Pol_Weather_Radar) illustrates overhead coverage limits using weather radar; its numerical scan angles are not used as military radar specifications here. [MDA's history of remote-sensor interception](https://www.mda.mil/about/history.html) provides context for keeping shared sensor information intact.
-
-All numerical penalties and failure rates in this mod are gameplay-model settings rather than measured specifications for particular weapons.
-
-For the role redesign, [MBDA describes SAMP/T NG's 360-degree radar coverage](https://www.mbda-systems.com/products/area-protection/aster-family/sampt-ng); a narrow fixed compass sector is therefore not imposed universally. [MDA describes terminal defense as having little margin for error](https://www.mda.mil/system/elements.html), but these sources do not substantiate this mod's 2 km floor, two-round limit or numerical interception envelope. Those values remain adjustable gameplay assumptions.
+Numerical penalties and failure rates are configurable for gameplay.

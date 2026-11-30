@@ -13,13 +13,6 @@ namespace RevertToStoneAge
             if (!aligned || angular > limit) return 0f;
             return Math.Min(settling, stable + Math.Max(0f, delta) / (1f + angular / Math.Max(0.1f, limit)));
         }
-        public static bool IsAboveCoverage(float x, float y, float z, float maximumElevation)
-        {
-            if (y <= 0f || maximumElevation >= 90f) return false;
-            double horizontalSquared = (double)x * x + (double)z * z;
-            double tangent = Math.Tan(maximumElevation * Math.PI / 180.0);
-            return (double)y * y > horizontalSquared * tangent * tangent;
-        }
         public static MissileFailure SelectFailure(float roll)
         {
             if (roll < 0.10f) return MissileFailure.IgnitionFailure;

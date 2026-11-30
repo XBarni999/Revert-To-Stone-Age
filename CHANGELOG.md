@@ -1,3 +1,9 @@
+# 1.10.0
+
+- Remove radar clutter, horizon and upper-coverage patches and their preset settings.
+- Remove the custom missile engagement envelope and terminal altitude floor.
+- Keep the terminal shot budget, operator reaction and salvo timing, gun lead uncertainty, laser heat and all six munition malfunctions.
+
 ﻿# 1.9.0
 
 - Add native-component gun, point-defense and area-defense roles using configurable range/speed thresholds.

@@ -7,8 +7,8 @@
     <RootNamespace>RevertToStoneAge</RootNamespace>
     <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
     <GameDir Condition="'$(GameDir)' == ''">F:\Games\Nuclear.Option.v0.34.1</GameDir>
-    <Version>1.9.0</Version>
-    <Description>Realistic CIWS response delay, ground clutter masking, and laser thermal budget for Nuclear Option.</Description>
+    <Version>1.10.0</Version>
+    <Description>Air-defense reaction times, gun lead uncertainty, laser thermal limits, and missile malfunctions for Nuclear Option.</Description>
   </PropertyGroup>
 
   <ItemGroup>

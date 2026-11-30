@@ -15,21 +15,6 @@ namespace RevertToStoneAge
         }
         internal static bool FastThreat(Unit target) => target is Missile && target.speed >= RevertToStoneAgePlugin.FastThreatSpeed.Value;
         internal static bool Terminal(Unit target) => FastThreat(target) && target.rb != null && target.rb.velocity.y < -50f && target.radarAlt <= RevertToStoneAgePlugin.TerminalBudgetAltitude.Value;
-        internal static bool Eligible(Unit owner, Unit target, WeaponInfo info)
-        {
-            if (!RevertToStoneAgePlugin.DefenseRolesEnabled.Value || owner == null || !(owner is GroundVehicle || owner is Ship) || !FastThreat(target)) return true;
-            DefenseRole role = Role(info);
-            if (role != DefenseRole.PointDefense && role != DefenseRole.AreaDefense) return true;
-            if (Terminal(target) && role == DefenseRole.AreaDefense && target.radarAlt < RevertToStoneAgePlugin.HeavyMinimumTargetAltitude.Value) return false;
-            Vector3 position = target.transform.position - owner.transform.position;
-            Vector3 velocity = target.rb != null ? target.rb.velocity : target.transform.forward * target.speed;
-            if (owner.rb != null) velocity -= owner.rb.velocity;
-            bool area = role == DefenseRole.AreaDefense;
-            return DefensePhysics.CanEngage(position.sqrMagnitude, Vector3.Dot(position, velocity), velocity.sqrMagnitude,
-                info.GetMaxSpeed() * 0.7f, area ? RevertToStoneAgePlugin.AreaReactionSeconds.Value : RevertToStoneAgePlugin.MissileTargetSwitchDelay.Value,
-                area ? RevertToStoneAgePlugin.AreaMinimumFlightSeconds.Value : RevertToStoneAgePlugin.PointMinimumFlightSeconds.Value,
-                Mathf.Cos(RevertToStoneAgePlugin.AreaApproachHalfAngle.Value * Mathf.Deg2Rad), RevertToStoneAgePlugin.ProtectedRadius.Value, area);
-        }
     }
 
     [HarmonyPatch(typeof(AimSolver), "GetAimVector")]
@@ -57,19 +42,8 @@ namespace RevertToStoneAge
         }
     }
 
-    [HarmonyPatch(typeof(CombatAI), "AnalyzeTarget")]
-    public static class DefenseTargetAssessmentPatch
-    {
-        private static void Postfix(WeaponStation weaponStation, Unit analyzer, TrackingInfo trackingInfo, ref OpportunityThreat __result)
-        {
-            if (__result.opportunity <= 0f || !RevertToStoneAgePlugin.DefenseRolesEnabled.Value) return;
-            if (trackingInfo.TryGetUnit(out var target) && !DefenseIntegration.Eligible(analyzer, target, weaponStation.WeaponInfo))
-                __result = new OpportunityThreat(0f, __result.threat);
-        }
-    }
-
     [HarmonyPatch(typeof(MissileLauncher), "Fire")]
-    public static class DefenseLaunchEnvelopePatch
+    public static class DefenseTerminalLaunchBudgetPatch
     {
         private class Budget { public int Shots; public float Last; }
         private class Launcher { public readonly ConditionalWeakTable<Unit, Budget> Targets = new ConditionalWeakTable<Unit, Budget>(); }
@@ -86,7 +60,6 @@ namespace RevertToStoneAge
         {
             __state = __instance.ammo;
             if (!Applies(owner, target, __instance.info)) return true;
-            if (!DefenseIntegration.Eligible(owner, target, __instance.info)) return false;
             int limit = RevertToStoneAgePlugin.TerminalLaunchLimit.Value;
             return limit == 0 || !DefenseIntegration.Terminal(target) || DefensePhysics.HasLaunchBudget(Get(owner, target).Shots, limit);
         }
