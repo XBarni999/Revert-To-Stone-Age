@@ -2,7 +2,7 @@
 
 A BepInEx mod for **Nuclear Option** that models air-defense operator reaction, gun lead uncertainty, laser endurance, and missile reliability. The default `Realistic` preset uses moderate penalties; every faction is affected, including AI-controlled aircraft, ground SAMs, and ships.
 
-**Build version:** 1.10.0. Built against Nuclear Option **0.34.1**. Published downloads are listed in [Releases](https://github.com/XBarni999/Revert-To-Stone-Age/releases/latest).
+**Build version:** 1.11.2. Built against Nuclear Option **0.35**. Published downloads are listed in [Releases](https://github.com/XBarni999/Revert-To-Stone-Age/releases/latest).
 
 ## What the mod changes
 
@@ -21,7 +21,7 @@ Radar detection and missile guidance are handled by the game or by an optional m
 
 Turrets receive an acquisition delay after switching targets and a multiplier on native lock time. Optional settling time increases with the target's relative angular motion: transverse relative velocity divided by range, including the observer's velocity.
 
-Reaction and settling delays run in parallel; native lock-time accumulation follows. Settling accumulates only while native aiming is aligned and relative angular motion is within the tracking limit. It resets on native aim loss or excessive angular motion, including during an established engagement. At the limit, settling accumulates at half speed. The default angular limit is **18 degrees per second**. This affects turret firing readiness; missile seeker lock is untouched.
+Reaction and settling delays run in parallel, followed by native lock-time accumulation. Settling accumulates while native aiming is aligned and relative angular motion is within the tracking limit. After a brief loss of alignment on the same target, settling progress drops in proportion to the time lost. Losing the track for **0.25 seconds** or switching targets restarts acquisition. Setting the memory to zero restores the immediate settling reset. At the angular limit, settling accumulates at half speed. The default angular limit is **18 degrees per second**. These changes apply to turret firing readiness.
 
 With section 10 enabled, turret traverse and elevation rates remain native. The legacy slew multiplier is only used when section 10 is disabled. Native aiming and firing checks remain in control; manual turret control retains native slew rates. The original rate fields are restored after each aim call, including exceptions, so repeated calls do not compound the reduction. The mod does not grant high-speed missiles a price-based or Mach-based interception exemption.
 
@@ -33,10 +33,11 @@ Point-defense Realistic uses **2.5x planning time**, with a **1.2-second minimum
 
 ### Laser thermal budget
 
-Lasers have a limited firing budget, cool during pauses, and stop accepting fire commands for a cooldown interval after overheating.
+Lasers build heat while emitting a beam and cool during pauses. After overheating, a laser resumes accepting fire commands once its heat drops to the restart threshold.
 
 - Default firing budget: **4 seconds**.
-- Default overheat cooldown: **5 seconds**.
+- Default cooldown from full heat to the **25%** restart threshold: **5 seconds**.
+- A laser that resumes at 25% heat has 75% of its cold firing budget. Waiting longer before firing again gives it more time to cool.
 - Damage output decreases gradually from **100% to 55%** as heat accumulates.
 - Native electrical consumption remains unchanged.
 - Damage fields are restored after each simulation tick, including exceptions.
@@ -61,15 +62,15 @@ The default onset window for the four in-flight malfunctions is **0.8-3 seconds*
 
 ## Presets
 
-| Preset | Gun / missile reaction (s) | Base settling (s) | Native lock-time multiplier | Laser firing / cooldown (s) | Missile failure chance per launch |
+| Preset | Gun / missile reaction (s) | Base settling (s) | Native lock-time multiplier | Laser firing / cooldown (s) | Base missile failure chance |
 |---|---:|---:|---:|---:|---:|
-| ModernDefense | 0.195 / 1.17 | 0.52 | 1.52 | 6.15 / 3.25 | 0.975 / 0.65 / 0.325% |
-| Realistic (default) | 0.3 / 1.8 | 0.8 | 1.8 | 4 / 5 | 1.5 / 1 / 0.5% |
-| WornEquipment | 0.42 / 2.52 | 1.12 | 2.12 | 2.86 / 7 | 2.1 / 1.4 / 0.7% |
-| ArcadeEasy | 0.54 / 3.24 | 1.44 | 2.44 | 2.22 / 9 | 2.7 / 1.8 / 0.9% |
-| Custom | Configured values | Configured value | Configured value | Configured values | Configured cost tiers |
+| ModernDefense | 0.195 / 1.17 | 0.52 | 1.52 | 6.15 / 3.25 | 0.65% |
+| Realistic (default) | 0.3 / 1.8 | 0.8 | 1.8 | 4 / 5 | 1% |
+| WornEquipment | 0.42 / 2.52 | 1.12 | 2.12 | 2.86 / 7 | 8% |
+| ArcadeEasy | 0.54 / 3.24 | 1.44 | 2.44 | 2.22 / 9 | 1.8% |
+| Custom | Configured values | Configured value | Configured value | Configured values | Configured base or legacy cost tiers |
 
-This table lists legacy/point-defense lock and settling values; gun/area roles override those as described above. Area reaction scales by preset severity. Failure percentages are cheap / standard / high-end cost tiers.
+The table lists legacy and point-defense lock and settling values. Gun and area-defense roles use their own timings as described above. Area reaction scales by preset severity.
 
 `ArcadeEasy` makes attacking air defenses easier; it affects every side equally. `WornEquipment` represents degraded readiness through settings, not a simulated maintenance history.
 
@@ -94,6 +95,8 @@ Important shared controls:
 | Section | Key | Default |
 |---|---|---:|
 | `7. Physical Limits` | `AngularTrackingLimitDegPerSecond` | 18 |
+| `4. CIWS Tracking Jitter` | `TrackingMemorySeconds` | 0.25 |
+| `3. Laser Thermal Budget` | `LaserRestartHeatFraction` | 0.25 |
 | `7. Physical Limits` | `LaserMinimumOutput` | 0.55 |
 | `5. Munition Malfunctions` | `DelayedFailureEarliestSeconds` | 0.8 |
 | `5. Munition Malfunctions` | `DelayedFailureLatestSeconds` | 3 |
@@ -101,7 +104,9 @@ Important shared controls:
 | `5. Munition Malfunctions` | `DegradedMotorThrustMultiplier` | 0.55 |
 | `6. Diagnostics` | `VerboseLogging` | false |
 
-For `Custom`, failure chance can be set by cost category: below 1,000,000; from 1,000,000 to below 10,000,000; and 10,000,000 or higher. Price is a coarse configuration proxy, not proof of real-world reliability. Realistic uses 1.5%, 1% and 0.5% respectively.
+Named presets use family multipliers with a base chance of 0.65% in ModernDefense, 1% in Realistic, 8% in WornEquipment and 1.8% in ArcadeEasy. The defaults group AAM-29/AAM-36/NL-98 at 0.85×, MMR-S3/IRM-S1/IRM-S2 at 0.9× and ARAD-116/ARAD-45 at 1.1×. These values are gameplay tuning. Rounds with no matching profile use the preset's base chance.
+
+Edit `MissileFamilyMultipliers` in `[5. Munition Malfunctions]` using a list such as `AAM-29=0.85;My Mod Missile=1.1`. Names match the game's weapon short or full name, ignoring case. In Custom, `StandardMunitionFailRatePercent` supplies the base chance. Old Custom configurations default to `UseLegacyPriceTiers = true` to preserve their configured rates. Set it to false to use profiles in Custom.
 
 Changes made through BepInEx `ConfigEntry` objects update immediately. Editing the file externally requires a configuration reload through your BepInEx tools or a game restart.
 
@@ -109,11 +114,11 @@ Existing configs keep their supported settings and preset selection. Removed rad
 
 ## Validation and limitations
 
-The Release build and structural checks use Nuclear Option 0.34.1 assemblies. Live mission behavior with a separate radar and guidance mod and multiplayer synchronization still need in-game verification.
+The Release build and structural checks use Nuclear Option 0.35 assemblies. Laser heat scales the game's damage values and keeps native beam tracking. Reduced-thrust failures scale throttle before the game applies force and restore it after the motor tick. Live mission behavior and multiplayer synchronization need in-game verification.
 
-In the CNO-EVIL v1.1.6 source, the radar detection and AI target-assessment hooks match the hooks removed from this release. Both mods still run a `Missile.StartMissile` postfix. CNO-EVIL initializes launch dispersion and tracks the launch for its AI, while Revert To Stone Age rolls for motor or actuator failure. The source review covers the patch targets and their roles. A combined mission test is still pending.
+In the CNO-EVIL v1.1.6 source, the radar detection and AI target-assessment hooks match the hooks removed in Revert To Stone Age 1.10.0. Both mods still run a `Missile.StartMissile` postfix. CNO-EVIL initializes launch dispersion and tracks the launch for its AI, while Revert To Stone Age rolls for motor or actuator failure. A combined mission test is still pending.
 
-To observe malfunction effects in a test mission, select Custom, set all three failure chances to 100%, enable verbose logging, and restore your normal preset or settings afterward.
+To observe malfunction effects in a test mission, select Custom, set the base failure chance to 100%, and enable verbose logging. When legacy price tiers are enabled, set all three rates to 100%. Restore your normal settings afterward.
 
 ## Compatibility with modded weapons and air defenses
 

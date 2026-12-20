@@ -10,6 +10,7 @@ namespace RevertToStoneAge
         {
             if (preset == ModPreset.Custom) return null;
             float severity = preset == ModPreset.ModernDefense ? 0.65f : preset == ModPreset.WornEquipment ? 1.4f : preset == ModPreset.ArcadeEasy ? 1.8f : 1f;
+            float baseFailureRate = preset == ModPreset.WornEquipment ? 8f : severity;
             return new Dictionary<string, float>
             {
                 {"GunTargetSwitchDelay", 0.3f * severity}, {"MissileTargetSwitchDelay", 1.8f * severity},
@@ -21,7 +22,7 @@ namespace RevertToStoneAge
                 {"RadarMinimumPlanningSeconds", 1.2f * severity}, {"RadarMinimumSalvoIntervalSeconds", 0.8f * severity},
                 {"LaserMaxFiringTime", 4f / severity}, {"LaserCooldownTime", 5f * severity},
                 {"LaserMinimumOutput", 0.55f},
-                {"CheapMunitionFailRate", 1.5f * severity}, {"StandardMunitionFailRate", 1f * severity}, {"HighEndMunitionFailRate", 0.5f * severity},
+                {"CheapMunitionFailRate", 1.5f * baseFailureRate}, {"StandardMunitionFailRate", baseFailureRate}, {"HighEndMunitionFailRate", 0.5f * baseFailureRate},
                 {"FailureOnsetMin", 0.8f}, {"FailureOnsetMax", 3f},
                 {"AreaMinimumRange", 25000f}, {"AreaMinimumSpeed", 1100f}, {"FastThreatSpeed", 700f},
                 {"GunLeadErrorDegrees", 2f * severity}, {"AreaReactionSeconds", 0.5f * severity},

@@ -7,14 +7,48 @@ namespace RevertToStoneAge
 {
     public static class DefenseIntegration
     {
+        private sealed class MissileRole
+        {
+            public GameObject Prefab;
+            public float Range;
+            public float NativeSpeed;
+            public DefenseRole Role;
+        }
+
+        private static ConditionalWeakTable<WeaponInfo, MissileRole> missileRoles = new ConditionalWeakTable<WeaponInfo, MissileRole>();
+        private static float areaRange;
+        private static float areaSpeed;
+
+        internal static void RefreshRoleThresholds(float range, float speed)
+        {
+            if (range == areaRange && speed == areaSpeed) return;
+            areaRange = range;
+            areaSpeed = speed;
+            missileRoles = new ConditionalWeakTable<WeaponInfo, MissileRole>();
+        }
+
         public static DefenseRole Role(WeaponInfo info)
         {
             if (info == null) return DefenseRole.Other;
-            return DefensePhysics.Classify(info.gun, info.missile, info.targetRequirements.maxRange, info.GetMaxSpeed(),
-                RevertToStoneAgePlugin.AreaMinimumRange.Value, RevertToStoneAgePlugin.AreaMinimumSpeed.Value);
+            if (info.gun) return DefenseRole.Gun;
+            if (!info.missile) return DefenseRole.Other;
+
+            float range = info.targetRequirements.maxRange;
+            if (range < areaRange) return DefenseRole.PointDefense;
+
+            var cached = missileRoles.GetOrCreateValue(info);
+            if (range == cached.Range && info.maxSpeed == cached.NativeSpeed
+                && ReferenceEquals(info.weaponPrefab, cached.Prefab)) return cached.Role;
+
+            float speed = info.maxSpeed == -1f ? info.GetMaxSpeed() : info.maxSpeed;
+            cached.Prefab = info.weaponPrefab;
+            cached.Range = range;
+            cached.NativeSpeed = info.maxSpeed;
+            cached.Role = DefensePhysics.Classify(false, true, range, speed, areaRange, areaSpeed);
+            return cached.Role;
         }
         internal static bool FastThreat(Unit target) => target is Missile && target.speed >= RevertToStoneAgePlugin.FastThreatSpeed.Value;
-        internal static bool Terminal(Unit target) => FastThreat(target) && target.rb != null && target.rb.velocity.y < -50f && target.radarAlt <= RevertToStoneAgePlugin.TerminalBudgetAltitude.Value;
+        internal static bool Terminal(Unit target) => FastThreat(target) && target.rb != null && target.rb.linearVelocity.y < -50f && target.radarAlt <= RevertToStoneAgePlugin.TerminalBudgetAltitude.Value;
     }
 
     [HarmonyPatch(typeof(AimSolver), "GetAimVector")]
@@ -27,7 +61,7 @@ namespace RevertToStoneAge
             Unit target = FastReflection.AimTarget(__instance);
             Transform muzzle = FastReflection.AimMuzzle(__instance);
             if (info == null || !info.gun || target == null || muzzle == null || target.speed <= 330f || __result.sqrMagnitude < 0.001f) return;
-            Vector3 velocity = target.rb != null ? target.rb.velocity : target.transform.forward * target.speed;
+            Vector3 velocity = target.rb != null ? target.rb.linearVelocity : target.transform.forward * target.speed;
             Vector3 direction = __result.normalized;
             float transverse = velocity.sqrMagnitude > 0f ? Vector3.Cross(direction, velocity.normalized).magnitude : 0f;
             float error = DefensePhysics.GunLeadError(target.speed, targetRange / Mathf.Max(100f, info.muzzleVelocity), transverse, 330f, RevertToStoneAgePlugin.GunLeadErrorDegrees.Value);

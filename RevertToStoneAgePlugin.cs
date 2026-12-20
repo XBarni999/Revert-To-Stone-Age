@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using BepInEx;
 using BepInEx.Configuration;
@@ -27,16 +28,21 @@ namespace RevertToStoneAge
         public static ConfigEntry<bool> LaserThermalEnabled;
         public static ConfigEntry<float> LaserMaxFiringTime;
         public static ConfigEntry<float> LaserCooldownTime;
+        public static ConfigEntry<float> LaserRestartHeat;
 
         // 4. Tracking settling (legacy config section retained)
         public static ConfigEntry<bool> TrackingJitterEnabled;
         public static ConfigEntry<float> TrackingConvergenceTime;
+        public static ConfigEntry<float> TrackingMemory;
 
         // 5. Weapon Malfunctions
         public static ConfigEntry<bool> MunitionMalfunctionsEnabled;
         public static ConfigEntry<float> CheapMunitionFailRate;
         public static ConfigEntry<float> StandardMunitionFailRate;
         public static ConfigEntry<float> HighEndMunitionFailRate;
+        public static ConfigEntry<bool> UseLegacyPriceTiers;
+        public static ConfigEntry<string> MissileFamilyProfiles;
+        private static Dictionary<string, float> missileProfiles;
 
         // 6. Diagnostics
         public static ConfigEntry<bool> VerboseDebugLog;
@@ -98,13 +104,17 @@ namespace RevertToStoneAge
             LaserMaxFiringTime = Config.Bind("3. Laser Thermal Budget", "LaserMaxContinuousFiringSeconds", 6f,
                 new ConfigDescription("Maximum continuous firing duration before capacitor depletion / overheat.", new AcceptableValueRange<float>(0.1f, 60f)));
             LaserCooldownTime = Config.Bind("3. Laser Thermal Budget", "LaserCooldownSeconds", 4f,
-                new ConfigDescription("Cooldown / recharge duration after laser depletion (seconds).", new AcceptableValueRange<float>(0.1f, 120f)));
+                new ConfigDescription("Seconds to cool from overheat to the restart threshold.", new AcceptableValueRange<float>(0.1f, 120f)));
+            LaserRestartHeat = Config.Bind("3. Laser Thermal Budget", "LaserRestartHeatFraction", 0.25f,
+                new ConfigDescription("Maximum fraction of full heat at which an overheated laser can fire again.", new AcceptableValueRange<float>(0f, 0.9f)));
 
             // 4. CIWS Tracking Jitter
             TrackingJitterEnabled = Config.Bind("4. CIWS Tracking Jitter", "Enabled", true,
                 "Enable settling delay based on relative angular motion; native aiming remains intact.");
             TrackingConvergenceTime = Config.Bind("4. CIWS Tracking Jitter", "TrackingConvergenceSeconds", 0.4f,
                 new ConfigDescription("Time (seconds) for turret aim to converge and stabilize on target.", new AcceptableValueRange<float>(0.05f, 10f)));
+            TrackingMemory = Config.Bind("4. CIWS Tracking Jitter", "TrackingMemorySeconds", 0.25f,
+                new ConfigDescription("How long a turret retains partial settling progress on the same target after losing aim. Zero restores immediate settling reset.", new AcceptableValueRange<float>(0f, 3f)));
 
             // 5. Munition Malfunctions
             MunitionMalfunctionsEnabled = Config.Bind("5. Munition Malfunctions", "Enabled", true,
@@ -112,9 +122,14 @@ namespace RevertToStoneAge
             CheapMunitionFailRate = Config.Bind("5. Munition Malfunctions", "CheapMunitionFailRatePercent", 0.5f,
                 new ConfigDescription("Failure chance for cheap munitions (cost < 1,000,000) in %.", new AcceptableValueRange<float>(0f, 100f)));
             StandardMunitionFailRate = Config.Bind("5. Munition Malfunctions", "StandardMunitionFailRatePercent", 0.5f,
-                new ConfigDescription("Failure chance for mid-tier weapons (cost 1,000,000 to 10,000,000) in %.", new AcceptableValueRange<float>(0f, 100f)));
+                new ConfigDescription("Base failure chance in percent, or the middle cost tier when legacy price tiers are enabled.", new AcceptableValueRange<float>(0f, 100f)));
             HighEndMunitionFailRate = Config.Bind("5. Munition Malfunctions", "HighEndMunitionFailRatePercent", 0.5f,
                 new ConfigDescription("Failure chance for high-end strategic weapons (cost > 10,000,000) in %.", new AcceptableValueRange<float>(0f, 100f)));
+            UseLegacyPriceTiers = Config.Bind("5. Munition Malfunctions", "UseLegacyPriceTiers", ActivePreset.Value == ModPreset.Custom,
+                "Use the original cost tiers in Custom. Named presets always use the family profiles.");
+            MissileFamilyProfiles = Config.Bind("5. Munition Malfunctions", "MissileFamilyMultipliers", MunitionReliability.DefaultProfiles,
+                "Semicolon-separated missile short or full names and failure-rate multipliers (name=multiplier). Unlisted rounds use the base chance.");
+            missileProfiles = MunitionReliability.ParseProfiles(MissileFamilyProfiles.Value);
 
             // 6. Diagnostics
             VerboseDebugLog = Config.Bind("6. Diagnostics", "VerboseLogging", false,
@@ -177,6 +192,8 @@ namespace RevertToStoneAge
         private void OnSettingChanged(object sender, SettingChangedEventArgs args)
         {
             if (applyingPreset) return;
+            if (args.ChangedSetting == MissileFamilyProfiles)
+                missileProfiles = MunitionReliability.ParseProfiles(MissileFamilyProfiles.Value);
             if (args.ChangedSetting == ActivePreset) { ApplySelectedPreset(); return; }
             // A numeric adjustment becomes Custom so displayed values always match effective values.
             if ((args.ChangedSetting is ConfigEntry<float> || args.ChangedSetting is ConfigEntry<int>) && ActivePreset.Value != ModPreset.Custom)
@@ -193,17 +210,28 @@ namespace RevertToStoneAge
             CachedLockTimeMult = TurretLockTimeMultiplier.Value;
             CachedLaserMaxFire = LaserMaxFiringTime.Value;
             CachedLaserCooldown = LaserCooldownTime.Value;
+            DefenseIntegration.RefreshRoleThresholds(AreaMinimumRange.Value, AreaMinimumSpeed.Value);
             FireControlLiveTiming.Refresh();
         }
         public static float GetTargetSwitchDelay(bool missile) => missile ? MissileTargetSwitchDelay.Value : GunTargetSwitchDelay.Value;
         public static float GetFailRateForCost(float cost) => cost < 1000000f ? CheapMunitionFailRate.Value : cost < 10000000f ? StandardMunitionFailRate.Value : HighEndMunitionFailRate.Value;
+        internal static float GetMissileFailureRate(Missile missile)
+        {
+            WeaponInfo info = missile.GetWeaponInfo();
+            if (ActivePreset.Value == ModPreset.Custom && UseLegacyPriceTiers.Value)
+            {
+                float cost = info != null ? info.costPerRound : missile.definition != null ? missile.definition.value : 3000000f;
+                return GetFailRateForCost(cost);
+            }
+            return MunitionReliability.Rate(missileProfiles, info != null ? info.shortName : null, info != null ? info.weaponName : null, StandardMunitionFailRate.Value);
+        }
     }
 
     public static class PluginInfo
     {
         public const string PLUGIN_GUID = "com.xbarni.reverttostoneage";
         public const string PLUGIN_NAME = "Revert To Stone Age";
-        public const string PLUGIN_VERSION = "1.10.0";
+        public const string PLUGIN_VERSION = "1.11.2";
     }
 
     // Typed cached field delegates avoid FieldInfo.GetValue/SetValue boxing on simulation ticks.
@@ -215,7 +243,8 @@ namespace RevertToStoneAge
         internal static readonly AccessTools.FieldRef<Turret, float> LockTime = AccessTools.FieldRefAccess<Turret, float>("lockTime");
         internal static readonly AccessTools.FieldRef<Laser, bool> FireCommanded = AccessTools.FieldRefAccess<Laser, bool>("fireCommanded");
         internal static readonly AccessTools.FieldRef<Missile, float> Thrust = AccessTools.FieldRefAccess<Missile, float>("engineCurrentThrust");
-        internal static readonly AccessTools.FieldRef<Missile, bool> Ignition = AccessTools.FieldRefAccess<Missile, bool>("ignition");
+        internal static readonly AccessTools.FieldRef<Missile, float> Throttle = AccessTools.FieldRefAccess<Missile, float>("throttle");
+        internal static readonly AccessTools.FieldRef<Missile, bool> BoosterAttached = AccessTools.FieldRefAccess<Missile, bool>("boosterIsAttached");
         internal static readonly AccessTools.FieldRef<Missile, Vector3> Inputs = AccessTools.FieldRefAccess<Missile, Vector3>("inputs");
         internal static readonly AccessTools.FieldRef<AimSolver, WeaponInfo> AimInfo = AccessTools.FieldRefAccess<AimSolver, WeaponInfo>("weaponInfo");
         internal static readonly AccessTools.FieldRef<AimSolver, Unit> AimTarget = AccessTools.FieldRefAccess<AimSolver, Unit>("currentTarget");
@@ -233,7 +262,15 @@ namespace RevertToStoneAge
     [HarmonyPatch(typeof(Turret), "AimTurret", new Type[] { typeof(WeaponStation) })]
     public static class TurretAcquisitionPatch
     {
-        private class State { public Unit Target; public float Acquired; public float LockMultiplier = 1f; public float StableTime; }
+        private class State
+        {
+            public Unit Target;
+            public float Acquired;
+            public float LockMultiplier = 1f;
+            public float StableTime;
+            public float? LastAligned;
+            public bool LostAlignment;
+        }
         private static readonly ConditionalWeakTable<Turret, State> States = new ConditionalWeakTable<Turret, State>();
         private static void Prefix(Turret __instance, out Vector2 __state)
         {
@@ -252,61 +289,108 @@ namespace RevertToStoneAge
         private static void Postfix(Turret __instance, ref bool __result)
         {
             State state = States.GetOrCreateValue(__instance);
-            WeaponInfo roleInfo = FastReflection.Station(__instance)?.WeaponInfo;
-            DefenseRole role = DefenseIntegration.Role(roleInfo);
-            float roleLock = RevertToStoneAgePlugin.DefenseRolesEnabled.Value && (role == DefenseRole.Gun || role == DefenseRole.AreaDefense) ? 1.1f : RevertToStoneAgePlugin.CachedLockTimeMult;
-            float mult = RevertToStoneAgePlugin.TurretDelayEnabled.Value && !FastReflection.Manual(__instance) ? roleLock : 1f;
+            bool manual = FastReflection.Manual(__instance);
+            bool delay = RevertToStoneAgePlugin.TurretDelayEnabled.Value;
+            bool tracking = RevertToStoneAgePlugin.TrackingJitterEnabled.Value;
+            WeaponInfo info = FastReflection.Station(__instance)?.WeaponInfo;
+            DefenseRole role = !manual && (delay || tracking) && RevertToStoneAgePlugin.DefenseRolesEnabled.Value
+                ? DefenseIntegration.Role(info) : DefenseRole.Other;
+            bool quickSettling = role == DefenseRole.Gun || role == DefenseRole.AreaDefense;
+            float roleLock = quickSettling ? 1.1f : RevertToStoneAgePlugin.CachedLockTimeMult;
+            float mult = delay && !manual ? roleLock : 1f;
             if (mult != state.LockMultiplier)
             {
                 FastReflection.LockTime(__instance) = FastReflection.LockTime(__instance) / state.LockMultiplier * mult;
                 state.LockMultiplier = mult;
             }
-            if (FastReflection.Manual(__instance)) return;
-            bool nativeOnTarget = __result;
+            if (manual)
+            {
+                state.Target = null;
+                state.LastAligned = null;
+                return;
+            }
             Unit target = FastReflection.Target(__instance);
-            if (target != state.Target) { state.Target = target; state.Acquired = Time.time; state.StableTime = 0f; }
-            if (target == null) return;
-            WeaponStation station = FastReflection.Station(__instance);
-            bool missile = station != null && station.WeaponInfo != null && station.WeaponInfo.missile;
-            float elapsed = Time.time - state.Acquired;
-            if (RevertToStoneAgePlugin.TurretDelayEnabled.Value && elapsed < (RevertToStoneAgePlugin.DefenseRolesEnabled.Value && role == DefenseRole.AreaDefense ? RevertToStoneAgePlugin.AreaReactionSeconds.Value : RevertToStoneAgePlugin.GetTargetSwitchDelay(missile))) __result = false;
-            if (!RevertToStoneAgePlugin.TrackingJitterEnabled.Value) return;
-            Vector3 offset = target.transform.position - __instance.transform.position;
-            Vector3 velocity = target.rb != null ? target.rb.velocity : target.transform.forward * target.speed;
-            Unit owner = FastReflection.Owner(__instance);
-            if (owner != null && owner.rb != null) velocity -= owner.rb.velocity;
+            float now = Time.time;
+            if (target == null)
+            {
+                state.LostAlignment = true;
+                return;
+            }
+            if (target != state.Target)
+            {
+                state.Target = target;
+                state.Acquired = now;
+                state.StableTime = 0f;
+                state.LastAligned = null;
+                state.LostAlignment = false;
+            }
+            if (tracking)
+                __result = UpdateTracking(__instance, state, target, now, quickSettling, __result);
+            else
+            {
+                state.StableTime = 0f;
+                state.LastAligned = null;
+            }
+
+            if (!delay || !__result) return;
+            float reaction = role == DefenseRole.AreaDefense ? RevertToStoneAgePlugin.AreaReactionSeconds.Value
+                : RevertToStoneAgePlugin.GetTargetSwitchDelay(info != null && info.missile);
+            if (now - state.Acquired < reaction) __result = false;
+        }
+
+        private static bool UpdateTracking(Turret turret, State state, Unit target, float now, bool quickSettling, bool aligned)
+        {
+            if (!aligned)
+            {
+                state.LostAlignment = true;
+                return false;
+            }
+            Vector3 offset = target.transform.position - turret.transform.position;
+            Vector3 velocity = target.rb != null ? target.rb.linearVelocity : target.transform.forward * target.speed;
+            Unit owner = FastReflection.Owner(turret);
+            if (owner != null && owner.rb != null) velocity -= owner.rb.linearVelocity;
             float angular = Vector3.Cross(offset, velocity).magnitude / Mathf.Max(1f, offset.sqrMagnitude) * Mathf.Rad2Deg;
             float limit = Mathf.Clamp(RevertToStoneAgePlugin.AngularTrackingLimit.Value, 1f, 180f);
             float settling = RevertToStoneAgePlugin.TrackingConvergenceTime.Value;
-            if (RevertToStoneAgePlugin.DefenseRolesEnabled.Value && (role == DefenseRole.Gun || role == DefenseRole.AreaDefense)) { limit = 90f; settling = Mathf.Min(settling, 0.25f); }
-            state.StableTime = BalanceRules.AdvanceStability(state.StableTime, Time.fixedDeltaTime, nativeOnTarget, angular, limit, settling);
-            if (state.StableTime < settling) __result = false;
+            if (quickSettling) { limit = 90f; settling = Mathf.Min(settling, 0.25f); }
+            if (angular > limit)
+            {
+                state.LostAlignment = true;
+                return false;
+            }
+
+            float step = Time.fixedDeltaTime;
+            if (state.LastAligned.HasValue)
+            {
+                float gap = Mathf.Max(0f, now - state.LastAligned.Value - step);
+                if (state.LostAlignment || gap > step * 0.5f)
+                {
+                    float memory = RevertToStoneAgePlugin.TrackingMemory.Value;
+                    state.StableTime = memory > 0f ? BalanceRules.RetainStability(state.StableTime, gap, memory) : 0f;
+                    if (memory > 0f && gap >= memory) state.Acquired = now;
+                }
+            }
+            state.LastAligned = now;
+            state.LostAlignment = false;
+            state.StableTime = BalanceRules.AdvanceStability(state.StableTime, step, angular, limit, settling);
+            return state.StableTime >= settling;
         }
     }
 
     [HarmonyPatch(typeof(Laser), "Fire")]
     public static class LaserThermalFirePatch
     {
-        internal class State { public float Heat; public float Last; public float BlockedUntil; public float Output = 1f; public bool Initialized; }
-        internal static readonly ConditionalWeakTable<Laser, State> States = new ConditionalWeakTable<Laser, State>();
+        internal static readonly ConditionalWeakTable<Laser, LaserThermalState> States = new ConditionalWeakTable<Laser, LaserThermalState>();
+
+        internal static void CoolTo(LaserThermalState state, double time)
+            => state.CoolTo(time, RevertToStoneAgePlugin.CachedLaserCooldown, RevertToStoneAgePlugin.LaserRestartHeat.Value);
+
         private static bool Prefix(Laser __instance)
         {
             if (!RevertToStoneAgePlugin.LaserThermalEnabled.Value) return true;
-            State state = States.GetOrCreateValue(__instance);
-            float now = Time.time;
-            if (!state.Initialized) { state.Last = now; state.Initialized = true; }
-            float gap = Mathf.Max(0f, now - state.Last);
-            float capacity = RevertToStoneAgePlugin.CachedLaserMaxFire;
-            float cooldown = RevertToStoneAgePlugin.CachedLaserCooldown;
-            if (gap > Time.fixedDeltaTime * 1.5f) state.Heat = Mathf.Max(0f, state.Heat - gap * capacity / cooldown);
-            state.Last = now;
-            if (now < state.BlockedUntil) return false;
-            state.Heat += Mathf.Min(gap, Time.fixedDeltaTime);
-            state.Output = Mathf.Lerp(1f, RevertToStoneAgePlugin.LaserMinimumOutput.Value, Mathf.Clamp01(state.Heat / capacity));
-            if (state.Heat < capacity) return true;
-            state.BlockedUntil = now + cooldown;
-            state.Heat = 0f;
-            return false;
+            var state = States.GetOrCreateValue(__instance);
+            if (state.Overheated) CoolTo(state, Time.fixedTimeAsDouble);
+            return !state.Overheated;
         }
     }
 
@@ -316,18 +400,48 @@ namespace RevertToStoneAge
     {
         private static readonly AccessTools.FieldRef<Laser, float> Blast = AccessTools.FieldRefAccess<Laser, float>("blastDamage");
         private static readonly AccessTools.FieldRef<Laser, float> Fire = AccessTools.FieldRefAccess<Laser, float>("fireDamage");
-        private static void Prefix(Laser __instance, out Vector2 __state)
+        private static readonly AccessTools.FieldRef<Laser, Renderer> Beam = AccessTools.FieldRefAccess<Laser, Renderer>("beamRenderer");
+        private struct Tick
         {
-            __state = new Vector2(Blast(__instance), Fire(__instance));
-            if (!RevertToStoneAgePlugin.LaserThermalEnabled.Value || !LaserThermalFirePatch.States.TryGetValue(__instance, out var state)) return;
-            if (Time.time < state.BlockedUntil) FastReflection.FireCommanded(__instance) = false;
-            Blast(__instance) *= state.Output;
-            Fire(__instance) *= state.Output;
+            public LaserThermalState Thermal;
+            public Vector2 OriginalDamage;
+            public bool ScaledDamage;
         }
-        private static Exception Finalizer(Laser __instance, Vector2 __state, Exception __exception)
+
+        private static void Prefix(Laser __instance, out Tick __state)
         {
-            Blast(__instance) = __state.x;
-            Fire(__instance) = __state.y;
+            __state = default;
+            if (!RevertToStoneAgePlugin.LaserThermalEnabled.Value || !LaserThermalFirePatch.States.TryGetValue(__instance, out var state)) return;
+            __state.Thermal = state;
+            LaserThermalFirePatch.CoolTo(state, Time.fixedTimeAsDouble - Time.fixedDeltaTime);
+            if (state.Overheated) FastReflection.FireCommanded(__instance) = false;
+            if (!FastReflection.FireCommanded(__instance) || state.Heat <= 0f) return;
+
+            __state.OriginalDamage = new Vector2(Blast(__instance), Fire(__instance));
+            __state.ScaledDamage = true;
+            float output = Mathf.Lerp(1f, RevertToStoneAgePlugin.LaserMinimumOutput.Value, state.Heat);
+            Blast(__instance) *= output;
+            Fire(__instance) *= output;
+        }
+
+        private static void Postfix(Laser __instance, Tick __state, bool __runOriginal)
+        {
+            if (!__runOriginal || __state.Thermal == null) return;
+            Renderer beam = Beam(__instance);
+            double now = Time.fixedTimeAsDouble;
+            if (beam != null && beam.enabled)
+                __state.Thermal.Emit(now, Time.fixedDeltaTime, RevertToStoneAgePlugin.CachedLaserMaxFire);
+            else
+                LaserThermalFirePatch.CoolTo(__state.Thermal, now);
+        }
+
+        private static Exception Finalizer(Laser __instance, Tick __state, Exception __exception)
+        {
+            if (__state.ScaledDamage)
+            {
+                Blast(__instance) = __state.OriginalDamage.x;
+                Fire(__instance) = __state.OriginalDamage.y;
+            }
             return __exception;
         }
     }
@@ -361,7 +475,8 @@ namespace RevertToStoneAge
         private static void Apply(FireControl control, State state)
         {
             bool enabled = RevertToStoneAgePlugin.TurretDelayEnabled.Value && control.TryGetRadar(out _);
-            bool area = RevertToStoneAgePlugin.DefenseRolesEnabled.Value && FastReflection.ControlStations(control).Exists(station => DefenseIntegration.Role(station.WeaponInfo) == DefenseRole.AreaDefense);
+            bool area = enabled && RevertToStoneAgePlugin.DefenseRolesEnabled.Value
+                && FastReflection.ControlStations(control).Exists(station => station != null && DefenseIntegration.Role(station.WeaponInfo) == DefenseRole.AreaDefense);
             float planning = area ? RevertToStoneAgePlugin.AreaPlanningMultiplier.Value : RevertToStoneAgePlugin.RadarFireControlPlanningMultiplier.Value;
             float salvo = area ? RevertToStoneAgePlugin.AreaSalvoMultiplier.Value : RevertToStoneAgePlugin.RadarSalvoIntervalMultiplier.Value;
             float minPlanning = area ? RevertToStoneAgePlugin.AreaReactionSeconds.Value : RevertToStoneAgePlugin.RadarMinimumPlanningSeconds.Value;
@@ -387,8 +502,18 @@ namespace RevertToStoneAge
         {
             public MissileFailure Failure;
             public float Onset;
-            public float IgnitionDelayEnd;
+            public float IgnitionDelay;
+            public float IgnitionDelayEnd = -1f;
             public float JamInput;
+            private bool reportedActive;
+
+            internal void ReportActive(Missile missile)
+            {
+                if (reportedActive) return;
+                reportedActive = true;
+                if (RevertToStoneAgePlugin.VerboseDebugLog.Value)
+                    RevertToStoneAgePlugin.Log.LogInfo($"Missile failure applied: {Failure}; age: {missile.timeSinceSpawn:F2}s; owner: {missile.owner}");
+            }
         }
         internal static readonly ConditionalWeakTable<Missile, State> States = new ConditionalWeakTable<Missile, State>();
         internal static bool TryActive(Missile missile, out State state)
@@ -400,32 +525,47 @@ namespace RevertToStoneAge
         {
             States.Remove(__instance);
             if (!__instance.LocalSim || !RevertToStoneAgePlugin.MunitionMalfunctionsEnabled.Value) return;
-            WeaponInfo info = __instance.GetWeaponInfo();
-            float cost = info != null ? info.costPerRound : __instance.definition != null ? __instance.definition.value : 3000000f;
-            if (UnityEngine.Random.value * 100f >= RevertToStoneAgePlugin.GetFailRateForCost(cost)) return;
+            float chance = RevertToStoneAgePlugin.GetMissileFailureRate(__instance);
+            if (!BalanceRules.RollMalfunction(chance, UnityEngine.Random.value)) return;
             MissileFailure failure = BalanceRules.SelectFailure(UnityEngine.Random.value);
             float min = Mathf.Min(RevertToStoneAgePlugin.FailureOnsetMin.Value, RevertToStoneAgePlugin.FailureOnsetMax.Value);
             float max = Mathf.Max(RevertToStoneAgePlugin.FailureOnsetMin.Value, RevertToStoneAgePlugin.FailureOnsetMax.Value);
             float onset = (failure == MissileFailure.IgnitionFailure || failure == MissileFailure.IgnitionDelay) ? 0f : UnityEngine.Random.Range(min, max);
-            States.Add(__instance, new State { Failure = failure, Onset = onset, IgnitionDelayEnd = RevertToStoneAgePlugin.IgnitionDelayDuration.Value, JamInput = UnityEngine.Random.value < 0.5f ? -0.25f : 0.25f });
-            if (RevertToStoneAgePlugin.VerboseDebugLog.Value) RevertToStoneAgePlugin.Log.LogInfo($"Missile failure scheduled: {failure}, onset {onset:F2}s; owner: {__instance.owner}");
+            States.Add(__instance, new State { Failure = failure, Onset = onset, IgnitionDelay = RevertToStoneAgePlugin.IgnitionDelayDuration.Value, JamInput = UnityEngine.Random.value < 0.5f ? -0.25f : 0.25f });
+            if (RevertToStoneAgePlugin.VerboseDebugLog.Value) RevertToStoneAgePlugin.Log.LogInfo($"Missile failure scheduled: {failure}, chance {chance:F2}%, onset {onset:F2}s; owner: {__instance.owner}");
         }
     }
 
     [HarmonyPatch(typeof(Missile), "MotorThrust")]
     public static class MissileMotorFailurePatch
     {
-        private static bool Prefix(Missile __instance)
+        private static bool Prefix(Missile __instance, out float? __state)
         {
-            if (!MissileMalfunctionInitPatch.TryActive(__instance, out var state) || !BalanceRules.IsMotorBlocked(state.Failure, __instance.timeSinceSpawn, state.Onset, state.IgnitionDelayEnd)) return true;
-            FastReflection.Thrust(__instance) = 0f;
-            FastReflection.Ignition(__instance) = false;
-            return false;
+            __state = null;
+            if (!MissileMalfunctionInitPatch.TryActive(__instance, out var state)) return true;
+            if (FastReflection.BoosterAttached(__instance)) return true;
+            float age = __instance.timeSinceSpawn;
+            if (state.Failure == MissileFailure.IgnitionDelay && state.IgnitionDelayEnd < 0f)
+                state.IgnitionDelayEnd = age + state.IgnitionDelay;
+            if (BalanceRules.IsMotorBlocked(state.Failure, age, state.Onset, state.IgnitionDelayEnd))
+            {
+                FastReflection.Thrust(__instance) = 0f;
+                state.ReportActive(__instance);
+                return false;
+            }
+            if (state.Failure == MissileFailure.ReducedThrust)
+            {
+                ref float throttle = ref FastReflection.Throttle(__instance);
+                __state = throttle;
+                throttle *= RevertToStoneAgePlugin.DegradedThrustMultiplier.Value;
+                state.ReportActive(__instance);
+            }
+            return true;
         }
-        private static void Postfix(Missile __instance)
+
+        private static void Finalizer(Missile __instance, float? __state)
         {
-            if (MissileMalfunctionInitPatch.TryActive(__instance, out var state) && state.Failure == MissileFailure.ReducedThrust)
-                FastReflection.Thrust(__instance) *= RevertToStoneAgePlugin.DegradedThrustMultiplier.Value;
+            if (__state.HasValue) FastReflection.Throttle(__instance) = __state.Value;
         }
     }
 
@@ -441,6 +581,7 @@ namespace RevertToStoneAge
             else if (state.Failure == MissileFailure.ReducedControlAuthority) input *= 0.4f;
             else return;
             FastReflection.Inputs(__instance) = input;
+            state.ReportActive(__instance);
         }
     }
 }

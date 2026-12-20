@@ -1,3 +1,20 @@
+# 1.11.2
+
+- Raise the Worn Equipment base missile failure rate to 8%.
+- Start ignition delay at the first motor tick after ejection and log both scheduled and applied failures in verbose mode.
+
+# 1.11.1
+
+- Update for Nuclear Option 0.35 and Unity 6.
+- Update the missile motor hook for the new ignition state and apply reduced thrust before native force calculation.
+
+# 1.11.0
+
+- Cache missile defense roles and reuse the malfunction lookup between the motor patch prefix and postfix.
+- Retain part of a turret's settling progress through brief alignment losses on the same target.
+- Build laser heat during beam emission and keep residual heat after an overheat cooldown.
+- Apply configurable missile family profiles and preset readiness multipliers, with legacy price tiers available for Custom.
+
 # 1.10.0
 
 - Remove radar clutter, horizon and upper-coverage patches and their preset settings.
